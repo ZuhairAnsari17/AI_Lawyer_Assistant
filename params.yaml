@@ -1,0 +1,22 @@
+# =============================================================================
+# params.yaml — DVC-tracked parameters
+#
+# SCOPE: Only chunking parameters live here because they are the only values
+#        that directly control pipeline outputs (chunk counts, vector indices).
+#
+# Retrieval, reranker, MLflow, and LLM settings all live in config/config.yaml
+# and are read at runtime by ConfigurationManager.  They are referenced from
+# dvc.yaml as  `config/config.yaml: [retrieval, llm, logging]`  so DVC still
+# tracks them — but the single source of truth is config.yaml, never duplicated
+# here.
+# =============================================================================
+
+chunkingparams:
+  chunk_size: 1000
+  chunk_overlap: 200
+  add_start_index: true
+
+user_upload_params:
+  chunk_size: 1000
+  chunk_overlap: 200
+  add_start_index: true
