@@ -1,0 +1,10 @@
+[core]
+    autostage = true
+    analytics = false
+
+[remote "s3-prod"]
+    url = s3://ai-lawyer-dvc-store/dvc-cache
+    region = ap-south-1
+
+[remote "local-backup"]
+    url = /tmp/dvc-local-cache

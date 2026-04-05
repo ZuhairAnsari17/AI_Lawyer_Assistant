@@ -1,0 +1,127 @@
+# =============================================================================
+# DVC Pipeline — AI Lawyer
+#
+# Parameter sources:
+#   params.yaml        → chunking only  (controls vector store shape)
+#   config/config.yaml → everything else: retrieval, reranker, llm, logging,
+#                        MLflow URI/experiment, embeddings, vector_db
+#
+# Backends:
+#   vector_db.provider: faiss  → writes to vector_db/<domain>/
+#   vector_db.provider: qdrant → writes to Qdrant collections (docker-compose)
+#
+# Run:
+#   dvc repro                        full pipeline
+#   dvc repro stage_04_query_eval    re-evaluate after tuning config.yaml
+#   dvc params diff                  show what changed since last commit
+#   dvc metrics show                 show artifacts/eval_report.json
+#   dvc metrics diff HEAD~1          compare metrics across commits
+# =============================================================================
+
+stages:
+
+  # ── Stage 00: File Extraction ──────────────────────────────────────────────
+  stage_00_extraction:
+    cmd: >-
+      python -c "
+      from AI_Lawyer.pipeline.stage00_file_extraction import run_extraction_pipeline;
+      run_extraction_pipeline()
+      "
+    deps:
+      - src/AI_Lawyer/pipeline/stage00_file_extraction.py
+      - src/AI_Lawyer/components/file_extractor.py
+      - artifacts/data
+    params:
+      - config/config.yaml:
+          - file_extraction
+    outs:
+      - artifacts/extracted:
+          cache: true
+          persist: false
+
+  # ── Stage 01: Data Ingestion ───────────────────────────────────────────────
+  stage_01_ingestion:
+    cmd: >-
+      python -c "
+      from AI_Lawyer.pipeline.stage01_data_ingestion import run_ingestion_pipeline;
+      run_ingestion_pipeline()
+      "
+    deps:
+      - src/AI_Lawyer/pipeline/stage01_data_ingestion.py
+      - src/AI_Lawyer/components/data_ingestion.py
+      - artifacts/data
+    params:
+      - config/config.yaml:
+          - data
+    outs:
+      - artifacts/ingested:
+          cache: true
+          persist: false
+
+  # ── Stage 02: Text Chunking ────────────────────────────────────────────────
+  stage_02_chunking:
+    cmd: >-
+      python -c "
+      from AI_Lawyer.config.configuration import ConfigurationManager;
+      from AI_Lawyer.pipeline.stage02_Textsplitting import start_data_loader_pipeline, start_chunking_pipeline;
+      import json, pathlib;
+      cm = ConfigurationManager();
+      domains = cm.get_vector_db_config().domains;
+      summary = {};
+      [summary.update({d: len(start_chunking_pipeline(start_data_loader_pipeline(domain=d), domain=d))}) for d in domains];
+      pathlib.Path('artifacts/chunks_summary.json').write_text(json.dumps(summary, indent=2));
+      print('Chunking complete:', summary)
+      "
+    deps:
+      - src/AI_Lawyer/pipeline/stage02_Textsplitting.py
+      - src/AI_Lawyer/components/chunking_component.py
+      - artifacts/data
+    params:
+      - config/config.yaml:
+          - chunking
+      - params.yaml:
+          - chunkingparams
+    outs:
+      - artifacts/chunks_summary.json:
+          cache: true
+
+  # ── Stage 03: Embedding + Vector Store ────────────────────────────────────
+  # Reads vector_db.provider from config.yaml
+  # provider=faiss  → writes FAISS indices to vector_db/<domain>/
+  # provider=qdrant → upserts to Qdrant collections (Qdrant must be running)
+  stage_03_embedding:
+    cmd: python main.py
+    deps:
+      - main.py
+      - src/AI_Lawyer/pipeline/stage03_embedding_creation.py
+      - src/AI_Lawyer/components/local_embedding.py
+      - artifacts/data
+    params:
+      - config/config.yaml:
+          - embeddings
+          - vector_db
+          - chunking
+      - params.yaml:
+          - chunkingparams
+    outs:
+      - artifacts/chunks_summary.json:
+          cache: true
+          persist: true
+
+  # ── Stage 04: Query Evaluation (MLflow-tracked) ───────────────────────────
+  stage_04_query_eval:
+    cmd: python eval_runner.py
+    deps:
+      - eval_runner.py
+      - eval_queries.json
+      - src/AI_Lawyer/components/query_component.py
+      - src/AI_Lawyer/components/query_router.py
+      - src/AI_Lawyer/pipeline/stage04_query_pipeline.py
+    params:
+      - config/config.yaml:
+          - retrieval
+          - llm
+          - logging
+    metrics:
+      - artifacts/eval_report.json:
+          cache: false
