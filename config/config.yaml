@@ -1,0 +1,284 @@
+# =============================================================================
+# AI LAWYER — Production Configuration v2.0
+# All parameters read by ConfigurationManager. No hardcoded values in code.
+# Secrets come from environment variables (see .env.example).
+# =============================================================================
+
+# ── Data ─────────────────────────────────────────────────────────────────────
+data:
+  root_dir: "artifacts"
+  pdf_directory: "artifacts/data"
+  source_url: []
+
+# ── Embeddings ────────────────────────────────────────────────────────────────
+embeddings:
+  model: "BAAI/bge-base-en-v1.5"
+  device: "cpu"                       # cpu | cuda | mps
+  batch_size: 32
+  dimension: 768                      # MUST match model output
+  normalize: true
+  vector_store: "qdrant"              # faiss | qdrant
+  vector_store_path: "vector_db"
+
+# ── Vector Database ───────────────────────────────────────────────────────────
+vector_db:
+  provider: "faiss"                   # faiss | qdrant
+  qdrant_host: "localhost"
+  qdrant_port: 6333
+  qdrant_grpc_port: 6334
+  distance_metric: "Cosine"
+  on_disk_payload: false
+  base_path: "vector_db"
+  default_top_k: 5
+  domains:
+    - constitution
+    - bns_criminal_law
+    - bnss_procedure
+    - sakshya_evidence
+    - case_law_sc_recent
+    - procedure_guides_db
+    - legal_templates_db
+    - consumer_law
+    - negotiable_instruments
+    - domestic_violence
+    - rti
+    - contract_law
+    - property_law
+
+# ── Retrieval ─────────────────────────────────────────────────────────────────
+retrieval:
+  top_k: 5
+  vector_top_k_multiplier: 2
+  hybrid_mode: true
+  vector_weight: 0.65
+  bm25_weight: 0.35
+  rrf_k: 60
+  score_threshold: 0.0
+  multi_query_expansion: false        # disabled — saves ~25s per query
+  num_expanded_queries: 0
+  query_rewriting: false
+  bm25:
+    k1: 1.5
+    b: 0.75
+    index_path: "bm25_indices"
+  reranker:
+    enabled: false                    # disabled — saves ~10s per query on CPU
+    model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    device: "cpu"
+    batch_size: 16
+    score_threshold: 0.0
+
+# ── Caching ───────────────────────────────────────────────────────────────────
+caching:
+  enabled: true
+  backend: "redis"                    # redis | memory
+  redis_host: "localhost"
+  redis_port: 6379
+  redis_db: 0
+  query_cache_ttl: 3600
+  retrieval_cache_ttl: 1800
+  key_prefix: "ai_lawyer:"
+  max_memory_items: 500
+
+# ── Security ──────────────────────────────────────────────────────────────────
+security:
+  rate_limiting:
+    enabled: true
+    requests_per_minute: 30
+    requests_per_hour: 500
+    burst_limit: 10
+  api_key:
+    enabled: true
+    header_name: "X-API-Key"
+    keys_env_var: "AILAWYER_API_KEYS"
+    admin_key_env_var: "ADMIN_API_KEY"
+  cors:
+    allow_origins:
+      - "http://localhost:3000"
+      - "http://localhost:8080"
+    allow_methods: ["GET", "POST", "OPTIONS"]
+    allow_headers: ["*"]
+    allow_credentials: false
+  input_validation:
+    max_query_length: 2000
+    max_file_size_mb: 50
+    injection_patterns_enabled: true
+  prompt_injection:
+    enabled: true
+    semantic_guard: false
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  level: "INFO"
+  format: "json"
+  file_path: "logs/ai_lawyer.log"
+  max_bytes: 10485760
+  backup_count: 5
+  include_request_id: true
+  mlflow_tracking_uri: "mlruns"
+  mlflow_experiment: "ai_lawyer_prod"
+
+# ── LLM ──────────────────────────────────────────────────────────────────────
+llm:
+  provider: "g"
+  model: "llama-3.3-70b-versatile"
+  api_key: "!secret GROQ_API_KEY"
+  temperature: 0.1
+  max_tokens: 2048
+  request_timeout: 60
+  context_window_tokens: 6000
+
+# ── File Extraction ───────────────────────────────────────────────────────────
+file_extraction:
+  supported_formats:
+    - "pdf"
+    - "docx"
+    - "txt"
+    - "png"
+    - "jpg"
+    - "jpeg"
+    - "bmp"
+    - "tiff"
+  ocr_enabled: true
+  tesseract_path: 'C:\Program Files\Tesseract-OCR\tesseract.exe'
+  ocr_language: "eng"
+  log_extraction_details: true
+  batch_processing: true
+
+# ── User Upload ───────────────────────────────────────────────────────────────
+user_upload_processor:
+  max_upload_size_mb: 50
+  temp_index_ttl_seconds: 3600
+
+# ── Verification ──────────────────────────────────────────────────────────────
+verification:
+  min_confidence_threshold: 0.65
+  enable_citation_validation: true
+  citation_types:
+    - Section
+    - Article
+    - Rule
+    - Schedule
+    - Case Law
+
+# ── Domain Chunking ───────────────────────────────────────────────────────────
+chunking:
+
+  # ── Original 7 domains ─────────────────────────────────────────────────────
+
+  constitution:
+    # Put all Constitution PDFs in this folder:
+    #   artifacts/data/constitution/Constitution_of_India.pdf
+    #   artifacts/data/constitution/Preamble_Constitution.pdf
+    #   artifacts/data/constitution/Constitution_Amendment_Acts.pdf
+    data_source: "artifacts/data/constitution"
+    chunk_size: 700
+    chunk_overlap: 80
+    strategy: "article_based"
+    description: "Constitution of India - Article-based chunking (1 article = 1 chunk)"
+    preserve_full_document: false
+
+  bns_criminal_law:
+    data_source: "artifacts/data/The Bharatiya Nyaya Sanhita, 2023.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "BNS Criminal Law - Section-based chunking (1 section = 1 chunk)"
+    preserve_full_document: false
+
+  bnss_procedure:
+    data_source: "artifacts/data/The Bharatiya Nagarik Suraksha Sanhita, 2023.pdf"
+    chunk_size: 650
+    chunk_overlap: 60
+    strategy: "section_based"
+    description: "BNSS Criminal Procedure - Section-based chunking"
+    preserve_full_document: false
+
+  sakshya_evidence:
+    data_source: "artifacts/data/The Bharatiya Sakshya Bill, 2023.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "Sakshya Evidence Act - Section-based chunking"
+    preserve_full_document: false
+
+  case_law_sc_recent:
+    data_source: "artifacts/data/6.LANDMARK JUDGMENTS OF THE SUPREME COURT PLAIN.pdf"
+    chunk_size: 1000
+    chunk_overlap: 120
+    strategy: "case_structure_based"
+    description: "Supreme Court Case Law - Case structure-based chunking"
+    preserve_full_document: false
+
+  procedure_guides_db:
+    data_source: "artifacts/data/2024_06_21T21_29_25_criminal_rules_practise_1990.pdf"
+    chunk_size: 800
+    chunk_overlap: 100
+    strategy: "rule_based"
+    description: "Criminal Rules of Practice - Rule-based chunking"
+    preserve_full_document: false
+
+  legal_templates_db:
+    data_source: "artifacts/data/templates"
+    chunk_size: 1000
+    chunk_overlap: 0
+    strategy: "non_chunked"
+    preserve_full_document: true
+    description: "Legal Templates - preserve full document"
+
+  # ── New 6 domains ───────────────────────────────────────────────────────────
+  # Download PDFs to artifacts/data/ using the URLs below, then run python main.py
+
+  consumer_law:
+    # URL: https://consumeraffairs.nic.in/sites/default/files/CP_Act_2019.pdf
+    data_source: "artifacts/data/Consumer_Protection_Act_2019.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "Consumer Protection Act 2019 - Section-based chunking"
+    preserve_full_document: false
+
+  negotiable_instruments:
+    # URL: https://legislative.gov.in/sites/default/files/A1881-26.pdf
+    data_source: "artifacts/data/Negotiable_Instruments_Act_1881.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "Negotiable Instruments Act 1881 - Section 138 cheque bounce"
+    preserve_full_document: false
+
+  domestic_violence:
+    # URL: https://wcd.nic.in/sites/default/files/DomesticViolenceAct.pdf
+    data_source: "artifacts/data/PWDVA_2005.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "Protection of Women from Domestic Violence Act 2005"
+    preserve_full_document: false
+
+  rti:
+    # URL: https://rti.gov.in/rti-act.pdf
+    data_source: "artifacts/data/RTI_Act_2005.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "Right to Information Act 2005"
+    preserve_full_document: false
+
+  contract_law:
+    # URL: https://legislative.gov.in/sites/default/files/A1872-09.pdf
+    data_source: "artifacts/data/Indian_Contract_Act_1872.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "Indian Contract Act 1872"
+    preserve_full_document: false
+
+  property_law:
+    # URL: https://legislative.gov.in/sites/default/files/A1882-04.pdf
+    data_source: "artifacts/data/Transfer_of_Property_Act_1882.pdf"
+    chunk_size: 600
+    chunk_overlap: 50
+    strategy: "section_based"
+    description: "Transfer of Property Act 1882"
+    preserve_full_document: false
